@@ -23,14 +23,9 @@ import (
 // frames as a window would, and clicks, types and presses keys as a user
 // does.
 type Tester struct {
-	e    *engine
-	h    *testHost
-	now  time.Time
-	from int
-	// writesFrom is the first of ownedWrites that are this Tester's,
-	// staticFrom of staticEffects, storeFrom of storeWrites, and
-	// disposedFrom of disposedMemos.
-	writesFrom, staticFrom, storeFrom, disposedFrom int
+	e   *engine
+	h   *testHost
+	now time.Time
 	// held are the modifier keys held for the pointer's events
 	// (HoldModifiers).
 	held Modifiers
@@ -44,6 +39,9 @@ type Tester struct {
 
 // testHost is a Tester's window.
 type testHost struct {
+	// reports are what the graph reported of the view (Untracked,
+	// OwnedWrites…).
+	reports *testerReports
 	// text is the window's text system, set before it starts, or one of
 	// the Testers' (useTesterText).
 	text   *text.System
@@ -202,12 +200,6 @@ func (c *testClipboard) WriteData(d transfer.Data, concealed bool, released func
 	return nil
 }
 
-// untrackedReads are the reads reported (UntrackedRead) while Testers
-// ran, ownedWrites the writes reported (WriteInOwnedScope), and
-// staticEffects the Watches and Effects that read nothing
-// (reportStatic).
-var untrackedReads, ownedWrites, staticEffects, storeWrites []string
-
 // watchGraph has the graph report to the Testers.
 func watchGraph() {
 	reactive.UntrackedRead = reportUntracked
@@ -253,11 +245,8 @@ func newTester(setup func(h *testHost), view func(), width, height float32, o Te
 		e.enableTouch()
 	}
 	e.setSize(width, height, e.scale)
-	t := &Tester{e: e, h: h, now: time.Unix(1_000_000, 0), from: len(untrackedReads), writesFrom: len(ownedWrites), staticFrom: len(staticEffects), storeFrom: len(storeWrites)}
-	if reactive.DisposedMemoDiagnostics {
-		t.disposedFrom = len(disposedMemos)
-		disposedFrom = t.disposedFrom
-	}
+	h.reports = newTesterReports()
+	t := &Tester{e: e, h: h, now: time.Unix(1_000_000, 0)}
 	if !o.Now.IsZero() {
 		t.now = o.Now
 	}
@@ -272,6 +261,7 @@ func newTester(setup func(h *testHost), view func(), width, height float32, o Te
 		e.reduceMotion = true
 	}
 	mountTester(e, view)
+	watchReports(e, h.reports)
 	t.Frame()
 	if checkAccess || checkAccessWhole {
 		// Read from the start, so that each tree told is checked.
@@ -290,7 +280,7 @@ func mountTester(e *engine, view func()) {
 // reportUntracked notes where a signal was read outside any binding.
 func reportUntracked() {
 	if at := untrackedAt(); at != "" {
-		untrackedReads = append(untrackedReads, at)
+		note(reactive.Scope(), at, func(r *testerReports) *[]string { return &r.untracked })
 	}
 }
 
@@ -298,7 +288,7 @@ func reportUntracked() {
 // run read no signal.
 func reportStaticEffect(string) {
 	if at := untrackedAt(); at != "" {
-		staticEffects = append(staticEffects, at)
+		note(reactive.Scope(), at, func(r *testerReports) *[]string { return &r.static })
 	}
 }
 
@@ -306,14 +296,14 @@ func reportStaticEffect(string) {
 // outside Update.
 func reportStoreWrite() {
 	if at := untrackedAt(); at != "" {
-		storeWrites = append(storeWrites, at)
+		note(reactive.Scope(), at, func(r *testerReports) *[]string { return &r.store })
 	}
 }
 
 // reportOwnedWrite notes where a signal was written in an owned scope.
 func reportOwnedWrite() {
 	if at := untrackedAt(); at != "" {
-		ownedWrites = append(ownedWrites, at)
+		note(reactive.Scope(), at, func(r *testerReports) *[]string { return &r.owned })
 	}
 }
 
@@ -340,27 +330,35 @@ func untrackedAt() string {
 // read like them (Context's Theme, Preferences, Zoom, Modifiers and
 // Direction), in a component's body, outside any binding, since the
 // Tester was made: reads that happen once and never update.
-func (t *Tester) Untracked() []string { return untrackedReads[t.from:] }
+func (t *Tester) Untracked() []string {
+	return t.reported(func(r *testerReports) []string { return r.untracked })
+}
 
 // OwnedWrites returns where the view wrote signals while a component's
 // body, a memo, an effect or a binding ran, since the Tester was made:
 // writes that belong in an event handler or a Watch's apply
 // (Signal.OwnedWrite for the few that do not).
-func (t *Tester) OwnedWrites() []string { return ownedWrites[t.writesFrom:] }
+func (t *Tester) OwnedWrites() []string {
+	return t.reported(func(r *testerReports) []string { return r.owned })
+}
 
 // StoreWrites returns where a store's Update found, since the Tester was
 // made, that a part of the store a view reads had changed outside
 // Update: written through a pointer or a slice that Get, Peek or Select
 // handed out, which told no one. Solid 2 reports these as
 // STORE_WRITE_OUTSIDE_SETTER.
-func (t *Tester) StoreWrites() []string { return storeWrites[t.storeFrom:] }
+func (t *Tester) StoreWrites() []string {
+	return t.reported(func(r *testerReports) []string { return r.store })
+}
 
 // StaticEffects returns where the view made a Watch or an Effect whose
 // first run read no signal, since the Tester was made: it depends on
 // nothing, so it never runs again. It is what a compute that returns
 // early on a plain Go value before reading any signal does
 // (if !dragging { return }; x := pos.Get()).
-func (t *Tester) StaticEffects() []string { return staticEffects[t.staticFrom:] }
+func (t *Tester) StaticEffects() []string {
+	return t.reported(func(r *testerReports) []string { return r.static })
+}
 
 // Frame runs what was posted, moves the clock on by 16 ms, runs the
 // timers due by then, and lays out and paints a frame. Every step of a
