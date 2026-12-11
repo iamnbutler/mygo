@@ -193,6 +193,11 @@ type nodeExt struct {
 	menuPress func(target nodeID)
 	draw      func(p *Painter, r Rect)
 	drawOver  func(p *Painter, r Rect)
+	// follows says which of draw and drawOver are the app's (Draw,
+	// DrawOver), whose reads tracks follows, made as each first paints:
+	// a change paints the node again (paint.go, followed).
+	follows drawFollows
+	tracks  *drawTracks
 	// scroll is the offset of a scroll container, content the size of what
 	// it scrolls.
 	scrollX, scrollY   float32
@@ -633,6 +638,9 @@ func (e *engine) retire(id nodeID) {
 	if x := e.ext[id]; x != nil {
 		if x.owner != nil {
 			x.owner.Dispose()
+		}
+		if x.tracks != nil {
+			x.tracks.dispose()
 		}
 		if x.gone != nil {
 			x.gone()
