@@ -281,6 +281,60 @@ with tracks of DIPs, shares of the room and content: see [Grid](grid.md).
 var cards = s.Of(s.Columns(s.Repeat(3, s.Fr(1))), s.Gap(12))
 ```
 
+## Sizing by what a box holds
+
+Most layouts that look as if they need an element's size don't: rows'
+shares, wrapping, `MaxLines` with `Ellipsis` and bounded pictures work
+it out in the same frame. Some need how big its content made an element,
+to change what is around it: a Show more under text taller than its
+fold, a fold cut between blocks, room kept above and below for cards
+drawn turned past a box. `OnResize(fn)` tells `fn` the size of the
+element's box as the layout leaves it, its content's where nothing
+around it sets it, as it first lays out and whenever that changes. It
+is CSS's `ResizeObserver`, told before the frame draws: a signal `fn`
+sets lays out what reads it in the frame's next round of layout, so the
+first frame, and the frame of each change, is right. `Element.Size`
+tells the same size a frame late, after the frame drew the layout made
+without it.
+
+```go
+// Show more under a summary taller than its fold, cut to the fold
+// until it's opened.
+h := ui.NewSignal[float32](0)
+long := ui.NewMemo(func() bool { return h.Get() > fold })
+shut := func() bool { return long.Get() && !open.Get() }
+ui.Column().Style(s.When(shut, s.MaxHeight(fold), s.Overflow(s.Clip))).Children(func() {
+	ui.Column().Style(s.NoShrink(true)).OnResize(func(sz ui.Size) { h.Set(sz.Height) }).Children(func() {
+		markdown.View(text, opts)
+	})
+})
+ui.Show(long.Get, showMore)
+
+// Room kept above and below a stack for the cards under its face, drawn
+// turned and dropped past its box: margins from its own size.
+size := ui.NewSignal(ui.Size{})
+stack := ui.Box().OnResize(size.Set).Style(s.Margin(func() s.Edges {
+	top, bottom := overhang(size.Get())
+	return s.Pad(top, 0, bottom, 0)
+}))
+```
+
+The element lays out as it would without `OnResize`, and `fn` hears the
+result, so there is no cycle as long as `fn` changes only what is around
+the element: its own margins, its siblings, the style of a box it is in.
+It must not change what gives the element its size, its content or the
+room it is given. A box around it that clips it or caps its height
+leaves its size alone where it does not shrink (`s.NoShrink(true)`), as
+above; a vertical margin in a column leaves its width alone. A change
+that resizes the element again is heard in the next round, and a
+frame's rounds are few: a size that never settles goes on into the
+frames after, each telling `fn` a few times at most. Several elements
+may each have one, nested too: an inner one's `fn` resizing the outer
+is heard by the outer in the same frame. A hidden element hears
+nothing until it shows again. Before the first layout the size is
+unknown, so start what reads it from zero (no guess from the text's
+length): the first frame lays out with the size already told.
+
 ## Right to left
 
 `Padding`, `Margin` and `Borders` made with `.Logical()`, as

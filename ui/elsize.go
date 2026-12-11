@@ -29,7 +29,9 @@ type sizeWatch struct {
 // Asked again, as a binding asks each time it runs, it returns the same
 // reader, which tells what the last frame laid out.
 //
-// LayoutBounds reads the box once, in a handler.
+// LayoutBounds reads the box once, in a handler. To change what is
+// around an element by the size its content gives it in the same frame,
+// as a Show more under text taller than its fold, use OnResize.
 func (el Element) Size() Reader[Size] {
 	id := el.node()
 	if id == 0 {

@@ -193,6 +193,8 @@ type nodeExt struct {
 	menuPress func(target nodeID)
 	draw      func(p *Painter, r Rect)
 	drawOver  func(p *Painter, r Rect)
+	// resize hears the size its box lays out at (Element.OnResize).
+	resize *resizeHook
 	// scroll is the offset of a scroll container, content the size of what
 	// it scrolls.
 	scrollX, scrollY   float32

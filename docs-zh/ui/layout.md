@@ -177,6 +177,47 @@ ui.Column().Hidden(func() bool { return !showDetails.Get() }).Children(func() {
 var cards = s.Of(s.Columns(s.Repeat(3, s.Fr(1))), s.Gap(12))
 ```
 
+## 按内容定尺寸
+
+多数看似需要元素尺寸的布局其实不需要：行内的份额、换行、`MaxLines` 加
+`Ellipsis`、有界的图片，都在同一帧里由布局算出。有些布局需要知道内容把元素
+撑到多大，以改变它周围的东西：文字高过折叠线时下方的“显示更多”、在块与块之间
+折叠、为转过角度画到盒子外的卡片在上下留出空间。`OnResize(fn)` 把布局给元素
+盒子的尺寸告诉 `fn`（周围没有定下尺寸时就是其内容的尺寸），在它第一次布局时
+以及每次改变时。它就是 CSS 的 `ResizeObserver`，在这一帧绘制之前告知：`fn`
+设置的信号会让读取它的部分在这一帧的下一轮布局中重新布局，所以第一帧以及每次
+改变的那一帧都是对的。`Element.Size` 给出同样的尺寸，但晚一帧。
+
+```go
+// 高过折叠线的摘要：折叠到折叠线，下方显示“显示更多”，直到展开。
+h := ui.NewSignal[float32](0)
+long := ui.NewMemo(func() bool { return h.Get() > fold })
+shut := func() bool { return long.Get() && !open.Get() }
+ui.Column().Style(s.When(shut, s.MaxHeight(fold), s.Overflow(s.Clip))).Children(func() {
+	ui.Column().Style(s.NoShrink(true)).OnResize(func(sz ui.Size) { h.Set(sz.Height) }).Children(func() {
+		markdown.View(text, opts)
+	})
+})
+ui.Show(long.Get, showMore)
+
+// 为叠在下面、转过角度画到盒子外的卡片留出上下空间：外边距取自它自己的尺寸。
+size := ui.NewSignal(ui.Size{})
+stack := ui.Box().OnResize(size.Set).Style(s.Margin(func() s.Edges {
+	top, bottom := overhang(size.Get())
+	return s.Pad(top, 0, bottom, 0)
+}))
+```
+
+元素的布局与没有 `OnResize` 时一样，`fn` 只是听到结果，所以只要 `fn` 只改变
+元素周围的东西（它自己的外边距、兄弟元素、包含它的盒子的样式），就不会形成
+循环。它不能改变决定元素尺寸的东西：其内容或给它的空间。包住它的盒子裁剪它或
+限制高度时，只要它不收缩（`s.NoShrink(true)`），它的尺寸不变；列中的上下外边距
+不改变它的宽度。再次改变其尺寸的变化会在下一轮听到，而一帧的轮数有限：始终
+不稳定的尺寸会延续到之后的帧，每帧最多告知 `fn` 几次。多个元素可以各有一个，
+嵌套也可以：内层 `fn` 改变外层尺寸时，外层在同一帧里听到。隐藏的元素在再次显示
+前什么也听不到。第一次布局前尺寸未知，所以读取它的部分从零开始（不要按文字长度
+猜测）：第一帧布局时尺寸已经告知。
+
 ## 从右到左
 
 用 `.Logical()` 构建的 `Padding`、`Margin` 和 `Borders`，如 `s.Pad(0, 16, 0, 0).Logical()`，以右边为末端、左边为起始端：从右到左时，两边互换。`Start` 和 `End` 对定位也是如此，`Attach` 中以 `Start` 和 `End` 结尾的锚点同样如此。见[从右到左](right-to-left.md)。
