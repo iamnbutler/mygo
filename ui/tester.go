@@ -370,6 +370,22 @@ func (t *Tester) StaticEffects() []string { return staticEffects[t.staticFrom:] 
 // measured from it reflects.
 func (t *Tester) Frame() { t.frameAt(t.now.Add(refresh)) }
 
+// Do runs fn as the window runs its handlers, then a frame (Frame): the
+// window's Context is current (Current), and what fn writes is an event
+// handler's write, which OwnedWrites does not report. It is how a test
+// changes the app's state as the app would, in place of keeping the
+// Context the view ran with to Post to:
+//
+//	tt.Do(func() { app.todos.Update(func(l *[]Todo) { *l = append(*l, Todo{Title: "Milk"}) }) })
+//	if !tt.HasText("Milk") { … }
+func (t *Tester) Do(fn func()) {
+	func() {
+		defer testerBusy()()
+		t.e.handle(fn)
+	}()
+	t.Frame()
+}
+
 // refresh is the time between a Tester's frames.
 const refresh = 16 * time.Millisecond
 
@@ -529,48 +545,71 @@ func (t *Tester) Click(s string) error {
 
 // clickTarget returns the element Click clicks for s.
 func (t *Tester) clickTarget(s string) (nodeID, error) {
-	e := t.e
 	ids := t.findAll(s)
 	if len(ids) == 0 {
 		return 0, fmt.Errorf("ui: no element labeled %q among %q", s, t.Texts())
 	}
+	if id, ok := t.clickOf(ids); ok {
+		return id, nil
+	}
+	return 0, fmt.Errorf("ui: no element labeled %q takes a click at its middle: another or a scroll bar covers it, it has no size, or it is outside the window", s)
+}
+
+// clickOf returns the element of ids a click at its middle goes to, in
+// their order: the first that takes clicks and that a click reaches,
+// else the first that takes none and that nothing taking clicks covers.
+func (t *Tester) clickOf(ids []nodeID) (nodeID, bool) {
 	var plain nodeID
 	for _, id := range ids {
-		r := e.shownBox(id)
-		if !t.reachable(r) {
+		takes, ok := t.clickReaches(id)
+		if !ok {
 			continue
 		}
-		if taken, own := t.pageTakes(id, r); taken {
-			// A web view takes the press, whatever is over it.
-			if own {
-				return id, nil
-			}
-			continue
+		if takes {
+			return id, true
 		}
-		if _, under := e.hitUnder(r.Center()); under != 0 {
-			if bar, _, _ := e.barAt(under, r.Center()); bar != 0 {
-				// A scroll bar that shows takes the press.
-				continue
-			}
-		}
-		h := e.hit(r.Center())
-		e.hitScroller = 0
-		want, got := e.pressTarget(id), e.pressTarget(h)
-		if e.n(id).kind == kindRun && h != 0 && h == e.paraOf(e.n(id).parent) {
-			// A run of a RichText: its paragraph takes the press, for it.
-			got = want
-		}
-		if want != 0 && got == want {
-			return id, nil
-		}
-		if want == 0 && got == 0 && plain == 0 {
+		if plain == 0 {
 			plain = id
 		}
 	}
-	if plain != 0 {
-		return plain, nil
+	return plain, plain != 0
+}
+
+// clickReaches reports whether a click at the middle of id reaches it,
+// and whether id takes clicks (a control, or what is inside one) or takes
+// none and nothing taking clicks covers it; ok is false where it is
+// covered, a scroll bar is over it, it has no size, or it is outside the
+// window.
+func (t *Tester) clickReaches(id nodeID) (takes, ok bool) {
+	e := t.e
+	r := e.shownBox(id)
+	if !t.reachable(r) {
+		return false, false
 	}
-	return 0, fmt.Errorf("ui: no element labeled %q takes a click at its middle: another or a scroll bar covers it, it has no size, or it is outside the window", s)
+	if taken, own := t.pageTakes(id, r); taken {
+		// A web view takes the press, whatever is over it.
+		return true, own
+	}
+	if _, under := e.hitUnder(r.Center()); under != 0 {
+		if bar, _, _ := e.barAt(under, r.Center()); bar != 0 {
+			// A scroll bar that shows takes the press.
+			return false, false
+		}
+	}
+	h := e.hit(r.Center())
+	e.hitScroller = 0
+	want, got := e.pressTarget(id), e.pressTarget(h)
+	if e.n(id).kind == kindRun && h != 0 && h == e.paraOf(e.n(id).parent) {
+		// A run of a RichText: its paragraph takes the press, for it.
+		got = want
+	}
+	if want != 0 && got == want {
+		return true, true
+	}
+	if want == 0 && got == 0 {
+		return false, true
+	}
+	return false, false
 }
 
 // reachable reports whether the middle of r, a box of the content, is in
@@ -906,6 +945,70 @@ func (t *Tester) Close() { t.e.close() }
 // of them.
 func (t *Tester) Texts() []string {
 	var out []string
+	emit := func(_ nodeID, s string) { out = append(out, s) }
+	t.walkTexts(t.e.root, emit)
+	for _, l := range t.e.layers {
+		t.walkTexts(l.root, emit)
+	}
+	return out
+}
+
+// TextsIn returns the texts of the element labeled or showing label, the
+// one Find finds, and of what is inside it, as Texts lists them: what
+// one part of the window shows, as a sidebar's or a dialog's, where the
+// same words show elsewhere too. It returns nil when no element is
+// labeled or shows label.
+//
+//	if !tt.HasTextIn("Sidebar", "Inbox") {
+//		t.Errorf("the sidebar shows %q", tt.TextsIn("Sidebar"))
+//	}
+func (t *Tester) TextsIn(label string) []string {
+	id := t.find(label)
+	if id == 0 {
+		return nil
+	}
+	var out []string
+	t.walkTexts(id, func(_ nodeID, s string) { out = append(out, s) })
+	return out
+}
+
+// HasTextIn reports whether the element labeled or showing label, or
+// what is inside it, shows a text or a label containing s, as TextsIn
+// lists them: HasText within one part of the window.
+func (t *Tester) HasTextIn(label, s string) bool {
+	for _, x := range t.TextsIn(label) {
+		if strings.Contains(x, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// TextsInRect returns the texts, as Texts lists them, of the elements
+// whose middle, as they show (Find's box, in the window's DIPs), is in
+// r: what a region of the window shows where no element names it.
+// Find or AccessByRole give the box of an element to take r from:
+//
+//	bar, _ := tt.AccessByRole(ui.RoleToolbar, "")
+//	if slices.Contains(tt.TextsInRect(bar.Bounds), "Delete") { … }
+func (t *Tester) TextsInRect(r Rect) []string {
+	var out []string
+	emit := func(id nodeID, s string) {
+		if c := t.e.windowRect(t.e.shownBox(id)).Center(); c.X >= r.X && c.Y >= r.Y && c.X < r.X+r.W && c.Y < r.Y+r.H {
+			out = append(out, s)
+		}
+	}
+	t.walkTexts(t.e.root, emit)
+	for _, l := range t.e.layers {
+		t.walkTexts(l.root, emit)
+	}
+	return out
+}
+
+// walkTexts calls emit with each text the element root and what is
+// inside it show, in tree order, as Texts lists them, with the element
+// showing it: its label, a text.
+func (t *Tester) walkTexts(root nodeID, emit func(nodeID, string)) {
 	e := t.e
 	var walk func(nodeID)
 	walk = func(id nodeID) {
@@ -914,20 +1017,16 @@ func (t *Tester) Texts() []string {
 			return
 		}
 		if x := e.ext[id]; x != nil && x.label != "" && !t.labelShown(id, x) {
-			out = append(out, x.label)
+			emit(id, x.label)
 		}
 		if n.kind == kindText {
-			out = append(out, e.texts[id])
+			emit(id, e.texts[id])
 		}
 		for c := n.first; c != 0; c = e.n(c).next {
 			walk(c)
 		}
 	}
-	walk(e.root)
-	for _, l := range e.layers {
-		walk(l.root)
-	}
-	return out
+	walk(root)
 }
 
 // labelShown reports whether the label of id says no more than the
