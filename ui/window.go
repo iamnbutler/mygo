@@ -930,6 +930,12 @@ func (e *engine) close() {
 		}
 	}
 	e.layers = nil
+	// The drawings' trackers, which no node retiring disposes now.
+	for _, x := range e.ext {
+		if x != nil && x.tracks != nil {
+			x.tracks.dispose()
+		}
+	}
 	e.stopTimers()
 	if e.loops != nil {
 		// Loops made outside a component (in a handler) belong to none,

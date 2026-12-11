@@ -112,3 +112,22 @@ func TestDrawGoesWithItsElement(t *testing.T) {
 		t.Errorf("after its element went: drawn %d times (want 1), painted %d", drawn, d.Painted)
 	}
 }
+
+// A window that closed follows nothing its drawings read: a change after
+// it closed marks no node of the nodes it freed (it panicked so, a
+// drawing reading the app's language as the app quit).
+func TestDrawAfterTheWindowClosed(t *testing.T) {
+	level := NewSignal(0)
+	drawn := 0
+	tt := NewTester(func() {
+		Box().Style(style.Width(10), style.Height(10)).Draw(func(p *Painter, r Rect) {
+			drawn++
+			_ = level.Get()
+		})
+	}, 100, 100)
+	tt.e.close()
+	level.Set(1)
+	if drawn != 1 {
+		t.Errorf("drawn %d times, want 1", drawn)
+	}
+}

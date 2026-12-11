@@ -1517,7 +1517,7 @@ func (p *Painter) drawApp(id nodeID, xe *nodeExt, which drawFollows, fn func(*Pa
 
 // drawTracker returns the tracker of node id's drawing which, made the
 // first time it paints. It belongs to no owner: the node going disposes
-// it (retire).
+// it (retire), as the window closing does (close).
 func (e *engine) drawTracker(id nodeID, xe *nodeExt, which drawFollows) *reactive.Tracker {
 	if xe.tracks == nil {
 		xe.tracks = &drawTracks{}
@@ -1527,7 +1527,11 @@ func (e *engine) drawTracker(id nodeID, xe *nodeExt, which drawFollows) *reactiv
 		t = &xe.tracks.over
 	}
 	if *t == nil {
-		*t = reactive.NewTracker(func() { e.mark(id, dirtyRedraw) })
+		*t = reactive.NewTracker(func() {
+			if !e.closed {
+				e.mark(id, dirtyRedraw)
+			}
+		})
 	}
 	return *t
 }
