@@ -177,6 +177,71 @@ ui.Column().Hidden(func() bool { return !showDetails.Get() }).Children(func() {
 var cards = s.Of(s.Columns(s.Repeat(3, s.Fr(1))), s.Gap(12))
 ```
 
+## 按给定空间布局
+
+大多数看似需要元素尺寸的布局其实并不需要：说出想要的效果，布局会在同一帧里算出来。只在布局表达不了时才读取尺寸，而且要读布局给出的尺寸，而不是上一帧的（`Element.Size` 在改变尺寸的那一帧之后才变化，晚一帧）。
+
+| 想要的效果 | 做法 |
+|---|---|
+| 放得下多少列就放多少列，每列有最小宽度 | `s.Columns(s.RepeatAutoFill(s.Fr(1).Min(260)))`，在网格上用 `MaxWidth` 限制列数 |
+| 一个窗格占一定份额，另一个占剩余部分，各有最小宽度 | 一行：`s.Width(s.Percent(46)), s.MinWidth(320)` 旁边放 `s.Grow(1), s.MinWidth(340)`（第一个先收缩，第二个不会低于最小宽度） |
+| 文字按空间截断 | `s.MaxLines(n), s.Ellipsis("…")`，收缩的元素加上 `s.MinWidth(0)` |
+| 图片适配卡片，或按比例的框 | 在 `Image` 上用 `s.MaxWidth(s.Percent(100)), s.MaxHeight(640)`；在列中用 `s.AspectRatio` 配合 `MaxHeight` |
+| 较小时居中，较大时滚动 | 滚动视图的子元素用 `s.MinWidth(s.Percent(100)), s.MinHeight(s.Percent(100))` 并居中（见[滚动视图](scroll.md)） |
+| 按宽度生成内容：瀑布流的列、一个窗格还是两个、哪些标签放得下、超出 `RepeatAutoFill` 能力的网格列数 | `Element.OnWidth` |
+| 按整个尺寸摆放：分割树算出的各窗格矩形、按区域缩放的页面 | `Element.OnSize` |
+| 逐个测量和摆放子元素、滚动进入视野时才创建，或在滚动视图中适配并居中图片 | [`Placer`](custom-widgets.md) |
+
+`OnWidth(fn)` 在元素首次布局时以及内容盒宽度每次变化时，把宽度告诉 `fn`，时机在其内部内容布局之前。`fn` 设置的信号会在同一帧里布局读取它的内容：第一帧和窗口改变尺寸的那一帧里，内容都按该宽度生成，元素的高度就是这些内容的高度。
+
+```go
+// 瀑布流：帖子放进放得下的列数中，每个帖子放进最短的那一列。
+w := ui.NewSignal[float32](0)
+ui.Box().Style(s.Width(s.Fill), s.Padding(5)).OnWidth(w.Set).Children(func() {
+	cols := ui.NewMemo(func() int { return min(3, max(1, int((w.Get()+gap)/(cardMin+gap)))) })
+	ui.DynamicOn(cols.Get, func(n int) {
+		ui.Row().Style(s.Gap(gap), s.Align(s.Start)).Children(func() {
+			for _, col := range shortestFirst(posts, n) {
+				ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(gap)).Children(func() {
+					for _, p := range col {
+						plate(p)
+					}
+				})
+			}
+		})
+	})
+})
+
+// 一个窗格还是两个：空间够时，对话旁边才显示文档。
+narrow := ui.NewMemo(func() bool { return w.Get() < 760 })
+ui.Box().Style(s.Grow(1), s.MinWidth(0)).OnWidth(w.Set).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		chat.Hidden(func() bool { return narrow.Get() && showDocs.Get() })
+		docs.Hidden(func() bool { return narrow.Get() && !showDocs.Get() })
+	})
+})
+```
+
+只有样式需要的东西，比如网格的列数，用样式绑定比用 `Dynamic` 更省：`s.Columns(func() s.TrackList { ... w.Get() ... })` 在宽度变化时不会重新创建任何元素。宽度未知前（`w.Get() == 0`）不要创建依赖宽度的内容，否则第一帧会创建两次。
+
+`OnSize(fn)` 对内容盒的宽度和高度做同样的事：
+
+```go
+// 各窗格摆在分割树为该空间算出的矩形上。
+size := ui.NewSignal(ui.Size{})
+lay := ui.NewMemo(func() Layout { return layoutTree(tree, size.Get()) })
+ui.Box().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).OnSize(size.Set).Children(func() {
+	ui.For(panes, paneKey, func(p Pane) {
+		paneView(p).Style(s.Position(s.Absolute), s.Dynamic(func() s.Attr {
+			r := lay.Get().Rect(p.ID)
+			return s.Of(s.Left(r.X), s.Top(r.Y), s.Width(r.W), s.Height(r.H))
+		}))
+	})
+})
+```
+
+它们不会造成布局循环，因为和 CSS 的容器查询一样，元素包含的内容不给它宽度（`OnWidth`，即 CSS 的 `container-type: inline-size`），或者完全不给它尺寸（`OnSize`，即 `size`）：`fn` 得到的尺寸来自元素周围，`fn` 在元素内部改变的任何东西都改变不了它。所以要由父元素给它尺寸：行中的 `s.Grow(1)`、列的拉伸、`s.Width(s.Fill)` 或百分比，`OnSize` 还需要高度。两者都没有的元素只有内边距那么大，和 CSS 一样。`fn` 也不能改变周围布局给元素的尺寸。它们用于普通的盒子（`Box`、`Row`、`Column`、网格）；`List` 有自己的 `OnWidth`，部件的元素（文本输入框、工具栏）会 panic。如果还需要元素在窗口中的位置，比如拖放的命中测试，在需要它的处理函数里读取 `LayoutBounds`。
+
 ## 从右到左
 
 用 `.Logical()` 构建的 `Padding`、`Margin` 和 `Borders`，如 `s.Pad(0, 16, 0, 0).Logical()`，以右边为末端、左边为起始端：从右到左时，两边互换。`Start` 和 `End` 对定位也是如此，`Attach` 中以 `Start` 和 `End` 结尾的锚点同样如此。见[从右到左](right-to-left.md)。

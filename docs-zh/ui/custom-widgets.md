@@ -97,6 +97,8 @@ el := ui.Box().Measure(func(maxW, maxH float32) (w, h float32) {
 
 `Measure` 返回 `maxW` × `maxH` 范围内的内容尺寸（内边距和边框加在它的外围）。影响其尺寸的数据变化时，调用 `el.Relayout()`。
 
+想知道元素得到的空间并据此生成内容，同时仍由布局摆放这些内容，就不需要 Placer：`Element.OnWidth` 和 `Element.OnSize` 在子元素布局之前告诉你尺寸（见[布局](layout.md#按给定空间布局)）。
+
 对于在用户滚动时自行创建、定位和移除子元素的容器，例如管理大文件可见行的 `ui/editor`，实现 `ui.Placer`（`ContentSize() (w, h float32)` 和 `Place(w, h float32)`），并用 `Element.Placer(p)` 附加它：
 
 - 在 `Place` 中，用 `child.MeasureWithin(maxW, maxH)` 确定子元素的尺寸，用 `child.Place(x, y, w, h)` 放置它们，并用 `child.Remove()` 丢弃离开视口的子元素。
