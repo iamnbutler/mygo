@@ -252,6 +252,32 @@ readers run, and their `Select`s wake only if their values changed. Read
 rows through `Select`s of the row's store, not of the whole model, so
 that a change to one row runs only that row's bindings.
 
+### Derived lists
+
+`ui.ForStore` takes what `ui.For` takes, not only a store: a slice, a
+function, a signal, a memo or an `Async` of a slice. Over a list that a
+memo or a function derives, from a store, from signals or from both,
+its rows are kept while their keys stay, as over a store: an item that
+changes under its key wakes its row's `Select`s that changed, where
+`For` would make the row anew, and a list that changes makes rows for
+the keys that come in alone. The row's store is read-only, as it is a
+copy of an item the list holds; a handler writes the model the list was
+derived from, by key:
+
+```go
+results := ui.NewMemoFunc(func() []Hit { return search(index.Get(), query.Get()) }, slices.Equal[[]Hit])
+ui.ForStore(results, func(h Hit) string { return h.Path }, func(h *ui.Store[Hit]) {
+	ui.Row().Children(func() {
+		ui.Text(h.Select(func(h *Hit) string { return h.Path }))
+		ui.Textf("%d matches", h.Select(func(h *Hit) int { return h.Count }))
+	}).OnClick(func() { open(h.Peek().Path) })
+})
+```
+
+A memo of a slice compares with `slices.Equal` (or `nil`, every run
+changing it); a function needs no memo, at the cost of the list being
+derived again for each `ForStore` over it.
+
 ### Reconciling fresh data
 
 When the server sends the whole list again, put it in the store with
