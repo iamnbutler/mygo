@@ -30,7 +30,7 @@ var linkContrast = &lazyStyle{make: func() style.Attr { return style.Underline(t
 //	})
 func Link[V StringValue](label V, url string) Element {
 	c := cur()
-	el := Text(label).baseStyle(linkStyle.get()).Focusable().Role(RoleLink)
+	el := Text(label).baseStyle(linkStyle.get()).Focusable().setRole(RoleLink)
 	// Underlined at rest too where the desktop asks for more contrast, so
 	// that a link shows by more than its color (WCAG G182). A style of
 	// the app's, set after, still wins.

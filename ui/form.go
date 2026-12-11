@@ -712,7 +712,7 @@ func Field(label string, fn func()) *FieldElement {
 	}
 	f.control = Element{c: c, id: ctrl, gen: e.n(ctrl).gen}
 	if e.namesItself(ctrl) {
-		f.Role(RoleGroup).Label(label)
+		f.setRole(RoleGroup).Label(label)
 	} else {
 		x := e.x(ctrl)
 		x.label, x.named = label, true
@@ -863,7 +863,7 @@ func Fieldset(legend string, fn func()) Element {
 		// Apart from what is above it, as a section.
 		st = style.Of(st, style.Padding(12, 0, 0, 0))
 	}
-	el = el.baseStyle(st).Role(RoleGroup).Label(legend)
+	el = el.baseStyle(st).setRole(RoleGroup).Label(legend)
 	return el.Children(func() {
 		Text(legend).Style(formLooks().fieldsetLegend)
 		fn()

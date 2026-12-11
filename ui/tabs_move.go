@@ -286,7 +286,7 @@ func (t *TabsParts) CloseButton() Element {
 			}
 		}
 	}
-	b := c.add(kindBox).baseStyle(centeredRow.get()).Role(RoleButton).AccessHidden(true)
+	b := c.add(kindBox).baseStyle(centeredRow.get()).setRole(RoleButton).AccessHidden(true)
 	e.x(b.id).keepFocus = true
 	return b.OnClick(func() {
 		if i := cb.index(tab); i >= 0 && cb.closeAt != nil {

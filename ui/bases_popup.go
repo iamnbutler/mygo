@@ -130,7 +130,7 @@ func (p *popupBase) popup(role AccessRole, fn func(panel Element), place []Place
 	p.c.showLayer(p.open.Get, &p.l, func(panel Element) {
 		p.items, p.unsorted = p.items[:0], false
 		p.typed, p.rest, p.last = "", e.pointer, e.pointer
-		panel.Role(role).Focusable().OnKey(p.key)
+		panel.setRole(role).Focusable().OnKey(p.key)
 		if trig := p.trigger; trig != 0 && (p.parent != nil || role == RoleMenu) {
 			// A submenu is named to assistive technology by its item,
 			// and a menu button's menu by the button, as ARIA's menu
@@ -284,7 +284,7 @@ func (p *popupBase) stopAim() {
 // makes it, and leaves the popup's items as it goes.
 func (p *popupBase) item(role AccessRole, choose func()) Element {
 	c := here()
-	el := c.add(kindBox).baseStyle(rowBase.get()).Focusable().Role(role).OnClick(func() {})
+	el := c.add(kindBox).baseStyle(rowBase.get()).Focusable().setRole(role).OnClick(func() {})
 	id := el.id
 	e := p.e
 	if p.panel != 0 {
@@ -648,7 +648,7 @@ type MenuParts struct {
 // SplitButton's Arrow.
 func MenuBase(open *Signal[bool]) *MenuParts {
 	c := cur()
-	return menuBase(buttonBase(c).Role(RoleMenuButton), open)
+	return menuBase(buttonBase(c).setRole(RoleMenuButton), open)
 }
 
 // MenuBase makes the element a menu button without a look, as the
@@ -764,7 +764,7 @@ func (m *MenuParts) Separator() Element {
 	if m.live() == nil {
 		return Element{}
 	}
-	return Box().Role(RoleSeparator)
+	return Box().setRole(RoleSeparator)
 }
 
 // Close closes the menu.
@@ -797,7 +797,7 @@ func (m *MenuParts) Group(fn func(row Element)) Element {
 	if p == nil {
 		return Element{}
 	}
-	g := Row().Role(RoleGroup)
+	g := Row().setRole(RoleGroup)
 	id := g.id
 	p.groups = append(p.groups, id)
 	OnCleanup(func() { p.groups = slices.DeleteFunc(p.groups, func(x nodeID) bool { return x == id }) })
@@ -963,7 +963,7 @@ func selectBase[T comparable](c *Context, selected *Signal[T], open *Signal[bool
 	// as its backdrop did.
 	p.l.flags |= layerSwallow
 	p.tabMoves = true
-	trigger := buttonBase(c).Role(RolePopUpButton)
+	trigger := buttonBase(c).setRole(RolePopUpButton)
 	p.triggeredBy(trigger)
 	p.l.place = Placement{Offset: 4}
 	s := &SelectParts[T]{Trigger: trigger, p: p, selected: selected, items: map[nodeID]T{}, hi: NewSignal[nodeID](0).OwnedWrite()}

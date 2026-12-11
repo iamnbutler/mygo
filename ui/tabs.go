@@ -84,7 +84,7 @@ func Tabs(selected *Signal[int], labels ...string) *ChoiceElement {
 // content of Tabs: when the choice changes, the elements of the panel
 // shown go and those of the one chosen are made.
 func TabPanels(selected Reader[int], panels ...func()) Element {
-	el := Column().baseStyle(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).Role(RoleTabPanel)
+	el := Column().baseStyle(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).setRole(RoleTabPanel)
 	el.Children(func() {
 		Dynamic(func() {
 			i := selected.Get()
@@ -167,7 +167,7 @@ func newChoiceBase(c *Context, selected *Signal[int], role, itemRole AccessRole)
 	cb.places = reactive.NewSignal(0).OwnedWrite()
 	// One stop of Tab, on the choice, as WAI-ARIA's tabs and radio
 	// groups are: the arrows move among them.
-	cb.row = c.add(kindBox).baseStyle(style.Direction(style.Horizontal), style.Align(style.Center), style.NoShrink(true)).Role(role).FocusGroup(Horizontal | Vertical)
+	cb.row = c.add(kindBox).baseStyle(style.Direction(style.Horizontal), style.Align(style.Center), style.NoShrink(true)).setRole(role).FocusGroup(Horizontal | Vertical)
 	e := c.e
 	// A For inside the row tells it of its rows (rowsPlaced).
 	e.x(cb.row.id).widget = cb
@@ -214,7 +214,7 @@ func newChoiceBase(c *Context, selected *Signal[int], role, itemRole AccessRole)
 // among the choices in the row.
 func (cb *choiceBase) item() Element {
 	e := cb.c.e
-	item := here().add(kindBox).baseStyle(keptRow.get()).Focusable().Role(cb.itemRole)
+	item := here().add(kindBox).baseStyle(keptRow.get()).Focusable().setRole(cb.itemRole)
 	id := item.id
 	cb.items = append(cb.items, item)
 	if !cb.last(id) {

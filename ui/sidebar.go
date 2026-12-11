@@ -143,7 +143,7 @@ func (s *sidebarSection) describe(n *platform.AccessNode) {
 func Sidebar(selected *Signal[string], fn func()) Element {
 	c := cur()
 	e := c.e
-	el := c.add(kindBox).baseStyle(sidebarLooksOf().sidebarStyle).Focusable().Role(RoleTree)
+	el := c.add(kindBox).baseStyle(sidebarLooksOf().sidebarStyle).Focusable().setRole(RoleTree)
 	st := &sidebarState{e: e, id: el.id, selected: selected, sel: NewSelector[string](selected), focused: NewSignal(false)}
 	e.x(el.id).widget = st
 	el.OnFocus(func(on bool) { st.focused.Set(on) })
@@ -290,7 +290,7 @@ func SidebarSectionWith(title string, open *Signal[bool], o SidebarSectionOption
 			// The items under it count it as their section's header.
 			e.x(row.node()).widget = sidebarSectionRow{}
 			row.Children(func() {
-				head = c.add(kindBox).baseStyle(sidebarLooksOf().sectionHead).Style(style.Grow(1)).Role(RoleTreeItem).Label(title)
+				head = c.add(kindBox).baseStyle(sidebarLooksOf().sectionHead).Style(style.Grow(1)).setRole(RoleTreeItem).Label(title)
 				Box().Style(style.Width(18), style.Height(18), style.Margin(0, 4, 0, 0), style.Radius(4), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true),
 					style.Hover(style.Background(style.Palette.SurfaceHover)), style.Pressed(style.Background(style.Palette.SurfacePressed))).
 					Role(RoleButton).Label(a.Label).Tooltip(a.Label).OnClick(func() {
@@ -304,7 +304,7 @@ func SidebarSectionWith(title string, open *Signal[bool], o SidebarSectionOption
 				})
 			})
 		} else {
-			head = c.add(kindBox).baseStyle(sidebarLooksOf().sectionHead).Role(RoleTreeItem).Label(title)
+			head = c.add(kindBox).baseStyle(sidebarLooksOf().sectionHead).setRole(RoleTreeItem).Label(title)
 		}
 		e.x(head.id).widget = &sidebarSection{open: open}
 		head.Children(func() {
@@ -342,7 +342,7 @@ func SidebarItem(id string, icon *SVG, label string) Element {
 	c := cur()
 	e := c.e
 	// Named by what it shows, as a Badge after its label.
-	el := c.add(kindBox).baseStyle(sidebarLooksOf().itemStyle).Role(RoleTreeItem)
+	el := c.add(kindBox).baseStyle(sidebarLooksOf().itemStyle).setRole(RoleTreeItem)
 	it := &sidebarItem{id: id, label: label, level: 1}
 	bindString(label, func(s string) { it.label = s })
 	e.x(el.id).widget = it
