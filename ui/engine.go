@@ -41,6 +41,8 @@ type engine struct {
 	// leave once the run went through, which an element made meanwhile
 	// sees as leaving (Transition.AfterExits).
 	replacing, building nodeID
+	framePostponed      bool
+	reentrantFrames     []string
 
 	root  nodeID
 	owner *reactive.Owner
@@ -828,6 +830,8 @@ func (e *engine) mount(view func()) {
 					// Its bindings said it all again.
 					return
 				}
+				beginUpdate()
+				defer endUpdate()
 				var focus focusPath
 				refocus, visible := false, e.focusVisible
 				if shown != nil {
@@ -962,10 +966,15 @@ func (e *engine) dirty() bool {
 
 // frame lays out and paints what changed, and presents it.
 func (e *engine) frame(now time.Time) {
+	if e.postponeFrame() {
+		return
+	}
 	e.asked = false
 	if e.closed {
 		return
 	}
+	beginUpdate()
+	defer endUpdate()
 	defer e.ctx.enter()()
 	e.fstats.begin(e)
 	e.now = now
@@ -1504,6 +1513,8 @@ func (c *Context) add(k kind) Element {
 
 // in runs fn with new elements going into id, before before.
 func (c *Context) in(id, before nodeID, fn func()) {
+	beginUpdate()
+	defer endUpdate()
 	p, b := c.parent, c.before
 	c.parent, c.before = id, before
 	n := push(c)

@@ -101,7 +101,7 @@ func (a automated) FramePending() bool {
 // window shows now. The surface presents the frame when it next draws.
 func (a automated) Settle() {
 	h := a.h
-	if !h.detached && !h.e.inFrame && h.e.asked {
+	if !h.detached && !contentUpdating() && h.e.asked {
 		h.size()
 		h.e.frame(time.Now())
 	}

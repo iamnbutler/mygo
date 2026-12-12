@@ -162,3 +162,7 @@ type MenuShortcuts interface {
 	// where it has none, as the backends get them.
 	Menus() (window, app *platform.Menu)
 }
+
+// ContentUpdating reports whether native UI is building, laying out or
+// drawing. Package ui sets it; call it only on the main thread.
+var ContentUpdating func() bool
