@@ -16,18 +16,30 @@ type heldSurface struct {
 	platform.Surface
 	occluded             bool
 	requested, presented int
+	// last holds the pixels presented last, as RGBA.
+	last []byte
 }
 
-func (s *heldSurface) Occluded() bool                             { return s.occluded }
-func (s *heldSurface) RequestFrame()                              { s.requested++ }
-func (s *heldSurface) Size() (float64, float64, float64)          { return 200, 100, 1 }
-func (s *heldSurface) Native() platform.SurfaceNative             { return platform.SurfaceNative{} }
-func (s *heldSurface) PresentPixels(pix []byte, stride, w, h int) { s.presented++ }
-func (s *heldSurface) UpdateAccessibility(*platform.AccessTree)   {}
-func (s *heldSurface) SetCursor(platform.Cursor)                  {}
-func (s *heldSurface) SetTextInput(platform.TextInputState)       {}
-func (s *heldSurface) RefreshRate() float64                       { return 60 }
-func (s *heldSurface) SetFrameRate(float64)                       {}
+func (s *heldSurface) Occluded() bool                    { return s.occluded }
+func (s *heldSurface) RequestFrame()                     { s.requested++ }
+func (s *heldSurface) Size() (float64, float64, float64) { return 200, 100, 1 }
+func (s *heldSurface) Native() platform.SurfaceNative    { return platform.SurfaceNative{} }
+func (s *heldSurface) PresentPixels(pix []byte, stride, w, h int) {
+	s.presented++
+	s.last = s.last[:0]
+	// As RGBA, as captures give it.
+	for y := range h {
+		for x := range w {
+			p := pix[y*stride+4*x:][:4]
+			s.last = append(s.last, p[2], p[1], p[0], p[3])
+		}
+	}
+}
+func (s *heldSurface) UpdateAccessibility(*platform.AccessTree) {}
+func (s *heldSurface) SetCursor(platform.Cursor)                {}
+func (s *heldSurface) SetTextInput(platform.TextInputState)     {}
+func (s *heldSurface) RefreshRate() float64                     { return 60 }
+func (s *heldSurface) SetFrameRate(float64)                     {}
 
 // heldHost is a window host on a heldSurface, whose view shows count,
 // with the times the window was ready to show.
@@ -419,5 +431,59 @@ func TestHiddenByInputHolds(t *testing.T) {
 	o.frame()
 	if o.s.presented != presented+2 {
 		t.Errorf("input out of sight: presented %d frames, want 1", o.s.presented-presented-1)
+	}
+}
+
+// A frame built outside one the surface asked for (a capture), shown by
+// the next it asks for, after another window made room in the glyph
+// atlases they share (System.MakeRoom), shows the window's text: the
+// frame drew its glyphs from where they were before, which then held the
+// other window's (#1920).
+func TestFrameShownAfterAtlasMoved(t *testing.T) {
+	drawing := func(draw func(p *Painter, r Rect)) *heldHost {
+		return newHeldHost(t, false, func(o *heldHost) {
+			Box().Style(sty.Width(200), sty.Height(100), sty.Background(sty.RGB(255, 255, 255))).Draw(draw)
+		})
+	}
+	label := NewSignal("Hello, world")
+	b := newHeldHost(t, false, func(o *heldHost) {
+		Text(func() string { return label.Get() }).Style(sty.FontSize(20), sty.Background(sty.RGB(255, 255, 255)))
+	})
+	b.frame()
+	// Built by a capture, which the next frame the surface asks for shows.
+	label.Set("Factorio Research")
+	_, _, want := b.capture()
+	if !b.unshown {
+		t.Fatal("the frame a capture built is not left to show")
+	}
+	// Another window drawing more glyphs than the atlases have room for,
+	// at new sizes each frame, as one zooming in and out.
+	size := NewSignal(float32(40))
+	a := drawing(func(p *Painter, r Rect) {
+		for s := size.Get(); s < size.Peek()+40; s += 4 {
+			for c := '!'; c <= '~'; c++ {
+				p.Text(ShapeText(string(c), sty.FontSize(s), 0), r.X, r.Y+40, sty.RGB(0, 0, 0))
+			}
+		}
+	})
+	moved := false
+	for range 20 {
+		a.frame()
+		if moved = b.e.atlasesMoved(); moved {
+			break
+		}
+		size.Set(size.Peek() + 40)
+		a.e.markAll(dirtyPaint) // its drawing reads size
+	}
+	if !moved {
+		t.Skip("the other window never made room in the atlases")
+	}
+	presented := b.s.presented
+	b.frame()
+	if b.s.presented != presented+1 {
+		t.Fatalf("presented %d frames, want 1", b.s.presented-presented)
+	}
+	if !bytes.Equal(b.s.last, want) {
+		t.Error("the frame shown after the atlases moved is not what was captured")
 	}
 }
